@@ -43,7 +43,8 @@ CREATE TABLE dds.dim_customer_status (
 ALTER TABLE dds.dim_customer_status
     ADD CONSTRAINT uq_dim_customer_status_bk_from UNIQUE (customer_bk, valid_from);
 
-CREATE INDEX ix_dim_customer_status_bk_current
+-- не более одной открытой версии статуса на клиента + ускорение поиска текущей записи
+CREATE UNIQUE INDEX uq_dim_customer_status_bk_current
     ON dds.dim_customer_status (customer_bk)
     WHERE valid_to IS NULL;
 

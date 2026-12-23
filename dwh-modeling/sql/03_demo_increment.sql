@@ -48,17 +48,19 @@ WHERE COALESCE(EXCLUDED.event_ts, EXCLUDED._load_ts) >
       COALESCE(ods.customers.event_ts, ods.customers._load_ts);
 
 -- 2) Инкрементальное SCD2 из ODS (в одной транзакции, по последнему снимку в ODS)
---    Канон для курса: считаем по дням (valid_from/valid_to — DATE), интервалы [valid_from, valid_to),
---    текущая версия = valid_to IS NULL
---    Предполагаем, что для клиента нет нескольких изменений в один день.
+--    Допущения демо:
+--      - гранулярность DATE (daily-grain), интервалы [valid_from, valid_to),
+--        текущая версия = valid_to IS NULL;
+--      - не более одного изменения в день на клиента (иначе нужен TIMESTAMP);
+--      - effective time vs load time: eff_date берём из event_ts::date (когда изменение произошло
+--        в источнике), а если event_ts пуст — из _load_ts::date (время загрузки остаётся для аудита);
+--      - события «задним числом» (eff_date <= текущего valid_from) здесь не пересобирают историю
+--        (в проде для этого пересчитывают цепочку версий по затронутым BK).
 --
 -- Идея (по шагам):
 --   1) Берём текущий "снимок" клиента из ODS (одна строка на BK = customer_id).
 --   2) Сравниваем его с текущей версией в dds.dim_customer (valid_to IS NULL) по hashdiff.
---   3) Если изменилось — закрываем текущую версию (ставим valid_to) и вставляем новую (valid_to = NULL).
---
--- Про даты:
---   eff_date берём из event_ts, а если его нет — из _load_ts (как приближение).
+--   3) Сначала закрываем старую текущую версию (UPDATE valid_to), затем вставляем новую (valid_to = NULL).
 BEGIN;
     -- 2.1) Закрываем предыдущую актуальную версию (только если реально изменились атрибуты)
     -- delta/current считаем прямо в запросе (без временных таблиц) специально для читабельности.
@@ -111,9 +113,11 @@ BEGIN;
     ),
     to_insert AS (
       -- to_insert = кандидаты на вставку:
-      -- 1) новый клиент (в current нет строки);
-      -- 2) изменившийся клиент (hashdiff поменялся).
-      -- если атрибуты не менялись — клиент сюда не попадёт, и ничего делать не нужно.
+      -- 1) новый клиент (в DDS ещё не было открытой строки);
+      -- 2) изменившийся клиент (его старую открытую строку мы только что закрыли в шаге 2.1,
+      --    поэтому в current для него теперь тоже нет записи).
+      -- Если атрибуты не менялись (или eff_date <= valid_from), старая строка осталась открытой
+      -- в current и клиент сюда не попадёт.
       SELECT
         t.customer_bk,
         t.email,
@@ -125,7 +129,6 @@ BEGIN;
       LEFT JOIN current c
         ON c.customer_bk = t.customer_bk
       WHERE c.customer_sk IS NULL
-         OR (c.hashdiff <> t.hashdiff AND t.eff_date > c.valid_from)
     )
     INSERT INTO dds.dim_customer (
       customer_bk, email, phone, city, hashdiff,
@@ -137,12 +140,12 @@ BEGIN;
       t.eff_date, NULL,
       now(), now()
     FROM to_insert t
-    -- защита от повторного запуска: не вставляем одну и ту же версию (BK + valid_from) второй раз
+    -- защита от повторного запуска и событий с датой <= уже существующих версий
     WHERE NOT EXISTS (
       SELECT 1
       FROM dds.dim_customer d
       WHERE d.customer_bk = t.customer_bk
-        AND d.valid_from = t.eff_date
+        AND d.valid_from >= t.eff_date
     );
 COMMIT;
 

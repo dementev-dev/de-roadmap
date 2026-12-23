@@ -8,7 +8,7 @@
 - проектирование и загрузку **измерения с историей (SCD Type 2)**;
 - аккуратную работу со временем (`event_ts`, `valid_from`, `valid_to`).
 
-Исходим из того, что вы уже прошли основную статью `dwh-modeling/README.md` и познакомились с примером интернет‑магазина.
+Исходим из того, что вы уже прошли [основную статью по моделированию DWH](README.md), разобрались с [SCD Type 2](SCD.md) и познакомились с примером интернет‑магазина.
 
 ---
 
@@ -25,7 +25,7 @@
 
 В репозитории в каталоге `dwh-modeling/data` лежит файл:
 
-- `customer_status_events.csv`
+- [`customer_status_events.csv`](data/customer_status_events.csv)
 
 Структура файла:
 
@@ -51,21 +51,21 @@ customer_id,status,event_ts,_load_id,_load_ts
 
 Чтобы не тратить время на DDL, структуры таблиц для домашки уже подготовлены в `dwh-modeling/sql`:
 
-- `07_ddl_hw_customer_status.sql` — создаёт дополнительные таблицы:
+- [`07_ddl_hw_customer_status.sql`](sql/07_ddl_hw_customer_status.sql) — создаёт дополнительные таблицы:
     - `stg.customer_status_raw` — сырые события о статусе клиента;
     - `ods.customer_status` — очищенные и типизированные события;
     - `dds.dim_customer_status` — измерение статусов клиента в формате **SCD Type 2**.
-- `08_dml_hw_customer_status_template.sql` — шаблон DML-скрипта с подсказками и заготовками блоков.
+- [`08_dml_hw_customer_status_template.sql`](sql/08_dml_hw_customer_status_template.sql) — шаблон DML-скрипта с подсказками и заготовками блоков.
 
 Перед началом работы:
 
-1. Поднимите demo‑Postgres по инструкции из корневого `README.md`.
+1. Поднимите demo‑Postgres по инструкции из корневого [`README.md`](../README.md).
 2. Выполните базовые скрипты DWH:
-   - `01_ddl_stg-dds.sql`
-   - `02_dml_stg-dds.sql` (нужен как минимум для `dds.dim_date`)
-   - `05_ddl_dm.sql` (создаёт схему `dm` для витрин)
+    - [`01_ddl_stg-dds.sql`](sql/01_ddl_stg-dds.sql)
+    - [`02_dml_stg-dds.sql`](sql/02_dml_stg-dds.sql) (нужен как минимум для `dds.dim_date`)
+    - [`05_ddl_dm.sql`](sql/05_ddl_dm.sql) (создаёт схему `dm` для витрин)
 3. Выполните DDL для домашки:
-   - `07_ddl_hw_customer_status.sql`
+    - [`07_ddl_hw_customer_status.sql`](sql/07_ddl_hw_customer_status.sql)
 
 После этого схемы `stg`, `ods`, `dds`, `dm` уже существуют, а дополнительные таблицы для статусов созданы.
 
@@ -159,19 +159,17 @@ ORDER BY customer_id, event_ts;
 
 ### 4.1. Начальная загрузка SCD2
 
-В шаблоне `08_dml_hw_customer_status_template.sql` допишите блок начальной загрузки:
+В шаблоне [`08_dml_hw_customer_status_template.sql`](sql/08_dml_hw_customer_status_template.sql) допишите блок начальной загрузки:
 
 1. Сформируйте промежуточный набор:
-
-   - `customer_bk`,
-   - `status`,
-   - `event_ts` (как «время начала действия статуса»),
-   - `hashdiff` (например, `md5(status)`; можно вынести расчёт в отдельную функцию по аналогии с `dds.customer_hash` для клиентов).
+    - `customer_bk`,
+    - `status`,
+    - `event_ts` (как «время начала действия статуса»),
+    - `hashdiff` (например, `md5(status)`; можно вынести расчёт в отдельную функцию по аналогии с `dds.customer_hash` для клиентов).
 
 2. Для каждого клиента отсортируйте события по `event_ts` и с помощью `LEAD()` посчитайте (в учебном варианте считаем, что обновление DWH идёт раз в день, поэтому используем `DATE`):
-
-   - `valid_from` — `event_ts::date`,
-   - `valid_to` — следующий `event_ts::date` (а у последней версии `valid_to = NULL`).
+    - `valid_from` — `event_ts::date`,
+    - `valid_to` — следующий `event_ts::date` (а у последней версии `valid_to = NULL`).
 
 > 💡 Упрощение для домашки: считаем, что у клиента не бывает двух разных смен статуса в один и тот же день.  
 > Если такое бывает — удобнее строить периоды в `TIMESTAMP` (или вводить дополнительное правило сортировки), но это уже усложнение.
@@ -220,9 +218,9 @@ ORDER BY customer_bk, valid_from;
 
 Если хочется потренироваться глубже:
 
-1. Добавьте ещё несколько событий смены статуса (например, переход части клиентов из `churned` обратно в `active`).
-   - Можно дописать в исходный CSV самостоятельно.
-   - Либо взять готовую порцию “для инкремента” из файла `dwh-modeling/data/customer_status_events_increment.csv`.
+1. Добавьте ещё несколько событий смены статуса (например, переход части клиентов из `churned` обратно в `active`):
+    - можно дописать в исходный CSV самостоятельно;
+    - либо взять готовую порцию «для инкремента» из файла [`customer_status_events_increment.csv`](data/customer_status_events_increment.csv).
 2. Загрузите **только новые строки** в `stg.customer_status_raw` (не делайте `TRUNCATE`):
 
 ```bash
@@ -232,7 +230,7 @@ cat dwh-modeling/data/customer_status_events_increment.csv | ./postgres-bookings
 
 3. Напишите логику инкрементального обновления `dds.dim_customer_status`:
 
-- ориентируйтесь на пример из `03_demo_increment.sql` для `dds.dim_customer`;
+- ориентируйтесь на пример из [`03_demo_increment.sql`](sql/03_demo_increment.sql) для `dds.dim_customer`;
 - важно:
     - корректно «закрыть» старую актуальную строку (заполнить `valid_to` датой начала новой версии);
     - вставить новую строку с `valid_to = NULL`.
@@ -273,13 +271,13 @@ ORDER BY date_actual, status;
 Рекомендуемое место в дорожке:
 
 1. Пройти основную теорию по DWH и SCD:
-   - `dwh-modeling/README.md`
-   - `dwh-modeling/SCD.md`
-2. Разобрать базовый пример интернет‑магазина (скрипты `01_`–`06_`).
+    - [Введение в структуру хранилища данных](README.md)
+    - [Медленно меняющиеся измерения (SCD)](SCD.md)
+2. Разобрать базовый пример интернет‑магазина (скрипты [`01_ddl_stg-dds.sql`](sql/01_ddl_stg-dds.sql)–[`06_dml_dm.sql`](sql/06_dml_dm.sql)).
 3. Выполнить **эту домашку** как первую попытку «самостоятельного» моделирования и ETL:
-   - познакомиться с ещё одним измерением с историей (`dim_customer_status`);
-   - потренироваться аккуратно работать с датами и периодами;
-   - при желании — собрать простую витрину в `dm`.
+    - познакомиться с ещё одним измерением с историей (`dim_customer_status`);
+    - потренироваться аккуратно работать с датами и периодами;
+    - при желании — собрать простую витрину в `dm`.
 
 Если что‑то не получается — можно разбирать решения по шагам вместе с ментором: от простого `SELECT` из STG до полноценного SCD2 в DDS.
 
@@ -287,7 +285,7 @@ ORDER BY date_actual, status;
 
 ## 8. Эталонное решение
 
-<details>
+<details markdown="1">
 <summary>Показать ссылку на решение</summary>
 
 Когда выполните домашку и захотите сверить результат — готовое решение лежит в файле [`09_dml_hw_customer_status_solution.sql`](sql/09_dml_hw_customer_status_solution.sql).

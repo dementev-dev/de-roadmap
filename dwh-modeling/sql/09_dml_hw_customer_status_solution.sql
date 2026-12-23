@@ -258,8 +258,11 @@ BEGIN;
     ),
     to_insert AS (
         -- to_insert: кого "вставляем":
-        --   1) новый клиент (в current_ver нет строки);
-        --   2) изменившийся клиент (статус поменялся).
+        --   1) новый клиент (в DDS ещё не было открытой строки);
+        --   2) изменившийся клиент (его старую открытую строку мы только что закрыли в шаге 3.2a,
+        --      поэтому в current_ver для него теперь тоже нет строки).
+        --   Если статус не менялся (или eff_date <= valid_from), старая строка осталась открытой
+        --   в current_ver и клиент сюда не попадёт.
         SELECT
             t.customer_bk,
             t.status,
@@ -269,7 +272,6 @@ BEGIN;
         LEFT JOIN current_ver c
           ON c.customer_bk = t.customer_bk
         WHERE c.customer_status_sk IS NULL
-           OR (c.hashdiff <> t.hashdiff AND t.eff_date > c.valid_from)
     )
     INSERT INTO dds.dim_customer_status (
         customer_bk, status, hashdiff,
@@ -281,12 +283,12 @@ BEGIN;
         t.eff_date, NULL,
         now(), now()
     FROM to_insert t
-    -- защита от повторного запуска: не вставляем одну и ту же версию (BK + valid_from) второй раз
+    -- защита от повторного запуска и событий с датой <= уже существующих версий
     WHERE NOT EXISTS (
         SELECT 1
         FROM dds.dim_customer_status d
         WHERE d.customer_bk = t.customer_bk
-          AND d.valid_from = t.eff_date
+          AND d.valid_from >= t.eff_date
     );
 COMMIT;
 

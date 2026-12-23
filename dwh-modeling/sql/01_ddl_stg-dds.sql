@@ -121,8 +121,8 @@ CREATE TABLE dds.dim_customer (
 ALTER TABLE dds.dim_customer
     ADD CONSTRAINT uq_dim_customer_bk_from UNIQUE (customer_bk, valid_from);
 
--- ускорители
-CREATE INDEX ix_dim_customer_bk_current ON dds.dim_customer (customer_bk) WHERE valid_to IS NULL;
+-- ускорители и защита инварианта SCD2 (не более одной открытой версии на клиента)
+CREATE UNIQUE INDEX uq_dim_customer_bk_current ON dds.dim_customer (customer_bk) WHERE valid_to IS NULL;
 CREATE INDEX ix_dim_customer_bk_from_to ON dds.dim_customer (customer_bk, valid_from, valid_to);
 
 -- fact_sales: факт "Продажи"

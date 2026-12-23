@@ -69,8 +69,13 @@ markdown_extensions:
           case: lower
       permalink: true
   - admonition
+  - md_in_html
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.highlight
   - attr_list
 
